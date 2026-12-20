@@ -1,0 +1,155 @@
+{
+  "run_id": "RUN#01JFHANGATDEMO0000000001",
+  "mode": "delta",
+  "status": "DONE",
+  "execution_arn": "arn:aws:states:ap-south-1:000000000000:execution:pangat-solver:demo-delta-01",
+  "winner_worker": "W1",
+  "delta_churn": 6,
+  "naive_churn": 194,
+  "solve_ms": 1680,
+  "warmth_before": 71,
+  "warmth_after": 94,
+  "candidates": [
+    {
+      "worker_id": "W0",
+      "label": "Ultra-low churn",
+      "seed": 11,
+      "w_churn": 250,
+      "alpha_w": 1.0,
+      "alpha_g": 1.0,
+      "hard_conflicts": 0,
+      "warmth_score": 89,
+      "churn": 4,
+      "cost": 1820,
+      "is_naive": false,
+      "is_winner": false,
+      "status": "DONE"
+    },
+    {
+      "worker_id": "W1",
+      "label": "Balanced ★",
+      "seed": 23,
+      "w_churn": 120,
+      "alpha_w": 1.5,
+      "alpha_g": 1.0,
+      "hard_conflicts": 0,
+      "warmth_score": 94,
+      "churn": 6,
+      "cost": 1410,
+      "is_naive": false,
+      "is_winner": true,
+      "status": "DONE"
+    },
+    {
+      "worker_id": "W2",
+      "label": "Max Warmth",
+      "seed": 37,
+      "w_churn": 60,
+      "alpha_w": 2.0,
+      "alpha_g": 1.2,
+      "hard_conflicts": 0,
+      "warmth_score": 96,
+      "churn": 14,
+      "cost": 1590,
+      "is_naive": false,
+      "is_winner": false,
+      "status": "DONE"
+    },
+    {
+      "worker_id": "W3",
+      "label": "Keep Families",
+      "seed": 53,
+      "w_churn": 180,
+      "alpha_w": 1.0,
+      "alpha_g": 2.0,
+      "hard_conflicts": 0,
+      "warmth_score": 91,
+      "churn": 9,
+      "cost": 1685,
+      "is_naive": false,
+      "is_winner": false,
+      "status": "DONE"
+    },
+    {
+      "worker_id": "W4",
+      "label": "NAIVE BASELINE",
+      "seed": 71,
+      "w_churn": 0,
+      "alpha_w": 1.0,
+      "alpha_g": 1.0,
+      "hard_conflicts": 0,
+      "warmth_score": 92,
+      "churn": 194,
+      "cost": 3890,
+      "is_naive": true,
+      "is_winner": false,
+      "status": "DONE"
+    },
+    {
+      "worker_id": "W5",
+      "label": "Diversified",
+      "seed": 89,
+      "w_churn": 150,
+      "alpha_w": 1.3,
+      "alpha_g": 1.3,
+      "hard_conflicts": 0,
+      "warmth_score": 93,
+      "churn": 8,
+      "cost": 1520,
+      "is_naive": false,
+      "is_winner": false,
+      "status": "DONE"
+    }
+  ],
+  "moved_guests": [
+    {
+      "guest_id": "G014",
+      "name": "Dadi Savitri",
+      "from_table": "T08",
+      "to_table": "T02",
+      "reason": "Heater H2 off → warm ramp table",
+      "tier": "wheelchair"
+    },
+    {
+      "guest_id": "G029",
+      "name": "Nanaji Hariprasad",
+      "from_table": "T08",
+      "to_table": "T01",
+      "reason": "Senior warmth priority → Pavilion",
+      "tier": "senior"
+    },
+    {
+      "guest_id": "G042",
+      "name": "Bua Kamla Devi",
+      "from_table": "T11",
+      "to_table": "T04",
+      "reason": "Heater H2 off → warm ramp table",
+      "tier": "senior"
+    },
+    {
+      "guest_id": "G056",
+      "name": "Kabir Rathore",
+      "from_table": "T02",
+      "to_table": "T15",
+      "reason": "Swap to free indoor chair for Dadi",
+      "tier": "family"
+    },
+    {
+      "guest_id": "G063",
+      "name": "Ananya Mehta",
+      "from_table": "T01",
+      "to_table": "T14",
+      "reason": "Swap to free Pavilion seat for Nanaji",
+      "tier": "family"
+    },
+    {
+      "guest_id": "G077",
+      "name": "Rohan Malhotra",
+      "from_table": "T04",
+      "to_table": "T16",
+      "reason": "Swap to free ramp seat for Bua Kamla",
+      "tier": "family"
+    }
+  ],
+  "naive_moved_guests": []
+}
