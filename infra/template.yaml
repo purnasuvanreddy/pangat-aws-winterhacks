@@ -1,0 +1,357 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Pangat — 3D Winter Wedding Seating Optimizer & Minimal-Churn Delta Re-Solver.
+  Serverless stack in ap-south-1: HTTP API, Lambda (API + 6-parallel Worker + Selector),
+  Step Functions Standard Map, DynamoDB single-table with optimistic locking,
+  private S3 presigned table-card exports, and CloudWatch custom metrics dashboard.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+    Description: Logical deployment stage prefix.
+  AllowedCorsOrigin:
+    Type: String
+    Default: "*"
+    Description: >
+      Allowed CORS origin for browser clients. Set to your AWS Amplify URL in prod
+      (e.g. https://main.d123abc.amplifyapp.com).
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - x86_64
+    Tracing: PassThrough
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref PangatTable
+        EXPORT_BUCKET: !Ref PangatExportBucket
+        STATE_MACHINE_ARN: !Ref PangatStateMachine
+        CORS_ORIGIN: !Ref AllowedCorsOrigin
+        METRICS_NAMESPACE: Pangat/Solver
+
+Resources:
+  # ------------------------------------------------------------------
+  # 1. DynamoDB Single-Table Design (On-Demand, Free-Tier Friendly)
+  #    PK = PLAN#<plan_id>, SK = META | RUN#<run_id>
+  # ------------------------------------------------------------------
+  PangatTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "pangat-table-${EnvironmentName}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - Key: Project
+          Value: Pangat
+        - Key: Event
+          Value: AWS-Winter-Hacks-2026
+
+  # ------------------------------------------------------------------
+  # 2. Private S3 Bucket for Printable Table Cards (15-min Presigned URL)
+  # ------------------------------------------------------------------
+  PangatExportBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: AutoExpireExports
+            Status: Enabled
+            Prefix: exports/
+            ExpirationInDays: 1
+      Tags:
+        - Key: Project
+          Value: Pangat
+
+  # ------------------------------------------------------------------
+  # 3. API Gateway HTTP API (v2.0 Payload + CORS)
+  # ------------------------------------------------------------------
+  PangatHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedCorsOrigin
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+        MaxAge: 300
+
+  # ------------------------------------------------------------------
+  # 4. API Lambda (CRUD, Auto-Seed, OCC 409, SFN Trigger, S3 Export)
+  # ------------------------------------------------------------------
+  PangatApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "pangat-api-${EnvironmentName}"
+      CodeUri: ../backend/
+      Handler: api.handler
+      MemorySize: 512
+      Timeout: 29
+      Description: REST handler for plans, optimistic locking, Step Functions launch, polling, and S3 exports.
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: DynamoDbPlanAndRunAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+              Resource: !GetAtt PangatTable.Arn
+            - Sid: S3ExportWriteAndPresign
+              Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+              Resource: !Sub "${PangatExportBucket.Arn}/exports/*"
+            - Sid: StepFunctionsStartExecution
+              Effect: Allow
+              Action:
+                - states:StartExecution
+              Resource: !Ref PangatStateMachine
+      Events:
+        HealthCheck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref PangatHttpApi
+            Path: /health
+            Method: GET
+        GetPlan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref PangatHttpApi
+            Path: /plans/{planId}
+            Method: GET
+        UpdatePlan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref PangatHttpApi
+            Path: /plans/{planId}
+            Method: PUT
+        StartSolve:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref PangatHttpApi
+            Path: /plans/{planId}/solve
+            Method: POST
+        GetRun:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref PangatHttpApi
+            Path: /plans/{planId}/runs/{runId}
+            Method: GET
+        ExportCards:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref PangatHttpApi
+            Path: /plans/{planId}/export
+            Method: POST
+
+  # ------------------------------------------------------------------
+  # 5. Parallel Solver Worker Lambda (Read-Only DDB + Pure Python SA)
+  # ------------------------------------------------------------------
+  PangatWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "pangat-worker-${EnvironmentName}"
+      CodeUri: ../backend/
+      Handler: worker.handler
+      MemorySize: 1024
+      Timeout: 25
+      Description: Invoked 6x in parallel by Step Functions Map state with distinct seeds and churn weights.
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: DynamoDbReadOnlyPlan
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt PangatTable.Arn
+
+  # ------------------------------------------------------------------
+  # 6. Selector Aggregator Lambda (Pick Winner, Diff vs W4, CW Metrics)
+  # ------------------------------------------------------------------
+  PangatSelectorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "pangat-selector-${EnvironmentName}"
+      CodeUri: ../backend/
+      Handler: selector.handler
+      MemorySize: 512
+      Timeout: 25
+      Description: Aggregates parallel worker results, checks optimistic lock, persists RUN#, emits CloudWatch metrics.
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: DynamoDbReadWriteResults
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt PangatTable.Arn
+            - Sid: CloudWatchCustomMetricsScoped
+              Effect: Allow
+              Action:
+                - cloudwatch:PutMetricData
+              Resource: "*"
+              Condition:
+                StringEquals:
+                  cloudwatch:namespace: Pangat/Solver
+
+  # ------------------------------------------------------------------
+  # 7. Step Functions Standard Workflow (Visual 6-Parallel Map Graph)
+  # ------------------------------------------------------------------
+  PangatStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub "pangat-solver-${EnvironmentName}"
+      Type: STANDARD
+      DefinitionUri: state_machine.asl.json
+      DefinitionSubstitutions:
+        WorkerFunctionArn: !GetAtt PangatWorkerFunction.Arn
+        SelectorFunctionArn: !GetAtt PangatSelectorFunction.Arn
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: InvokeWorkerAndSelector
+              Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource:
+                - !GetAtt PangatWorkerFunction.Arn
+                - !GetAtt PangatSelectorFunction.Arn
+      Tags:
+        Project: Pangat
+        Event: AWS-Winter-Hacks-2026
+
+  # ------------------------------------------------------------------
+  # 8. CloudWatch Log Groups (14-Day Retention for Zero Waste)
+  # ------------------------------------------------------------------
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/pangat-api-${EnvironmentName}"
+      RetentionInDays: 14
+
+  WorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/pangat-worker-${EnvironmentName}"
+      RetentionInDays: 14
+
+  SelectorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/pangat-selector-${EnvironmentName}"
+      RetentionInDays: 14
+
+  # ------------------------------------------------------------------
+  # 9. CloudWatch Observability Dashboard (Ready for Demo Video Proof)
+  # ------------------------------------------------------------------
+  PangatObservabilityDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "Pangat-Solver-${EnvironmentName}"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "Delta Churn vs Naive Baseline (Lower = Better)",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["Pangat/Solver", "ChurnGuests", "PlanId", "demo", "Mode", "delta", {"label": "Pangat Delta Moved", "color": "#10b981"}],
+                  ["Pangat/Solver", "NaiveChurn", "PlanId", "demo", "Mode", "delta", {"label": "W4 Naive Moved", "color": "#ef4444"}]
+                ],
+                "stat": "Average",
+                "period": 60,
+                "view": "timeSeries"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "Hard Conflicts & Warmth Score",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["Pangat/Solver", "WarmthScore", "PlanId", "demo", "Mode", "delta", {"label": "Warmth Score (0-100)", "color": "#f59e0b"}],
+                  ["Pangat/Solver", "HardConflicts", "PlanId", "demo", "Mode", "delta", {"label": "Hard Conflicts (Target 0)", "color": "#dc2626"}]
+                ],
+                "stat": "Maximum",
+                "period": 60,
+                "view": "timeSeries"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0, "y": 6, "width": 24, "height": 6,
+              "properties": {
+                "title": "Parallel Worker Solve Latency (ms)",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["Pangat/Solver", "SolveMs", "PlanId", "demo", "Mode", "delta", {"label": "demo (delta)", "color": "#38bdf8"}],
+                  ["Pangat/Solver", "SolveMs", "PlanId", "demo", "Mode", "initial", {"label": "demo (initial)", "color": "#818cf8"}],
+                  ["Pangat/Solver", "SolveMs", "PlanId", "demo400", "Mode", "delta", {"label": "demo400 (delta)", "color": "#f97316"}]
+                ],
+                "stat": "Average",
+                "period": 60,
+                "view": "timeSeries"
+              }
+            }
+          ]
+        }
+
+Outputs:
+  ApiBaseUrl:
+    Description: Paste into web/.env or AWS Amplify as VITE_API_URL (no trailing slash).
+    Value: !GetAtt PangatHttpApi.ApiEndpoint
+  TableName:
+    Description: DynamoDB single-table name.
+    Value: !Ref PangatTable
+  ExportBucketName:
+    Description: Private S3 bucket for printable table cards.
+    Value: !Ref PangatExportBucket
+  StateMachineArn:
+    Description: Step Functions Standard State Machine ARN.
+    Value: !Ref PangatStateMachine
+  DashboardUrl:
+    Description: Direct AWS Console URL to Pangat CloudWatch Dashboard.
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=Pangat-Solver-${EnvironmentName}"
+  StateMachineConsoleUrl:
+    Description: Direct AWS Console URL to Step Functions execution graph.
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/states/home?region=${AWS::Region}#/statemachines/view/${PangatStateMachine}"

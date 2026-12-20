@@ -1,0 +1,90 @@
+{
+  "Comment": "Pangat parallel 6-worker simulated annealing solver + Selector aggregation (Standard workflow for visual AWS Console execution proof)",
+  "StartAt": "RunSolverWorkers",
+  "States": {
+    "RunSolverWorkers": {
+      "Type": "Map",
+      "Comment": "Fans out 6 independent solver seeds (W0-W3 & W5 delta minimal-churn, W4 naive baseline with W_churn=0). Passes compact <2KB pointer payload to avoid the 256KB SFN history limit.",
+      "ItemsPath": "$.workers",
+      "MaxConcurrency": 6,
+      "ItemSelector": {
+        "plan_id.$": "$.plan_id",
+        "run_id.$": "$.run_id",
+        "mode.$": "$.mode",
+        "expected_version.$": "$.expected_version",
+        "worker.$": "$$.Map.Item.Value"
+      },
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "INLINE"
+        },
+        "StartAt": "InvokeWorkerLambda",
+        "States": {
+          "InvokeWorkerLambda": {
+            "Type": "Task",
+            "Resource": "${WorkerFunctionArn}",
+            "TimeoutSeconds": 25,
+            "Retry": [
+              {
+                "ErrorEquals": [
+                  "Lambda.TooManyRequestsException",
+                  "Lambda.ServiceException",
+                  "Lambda.AWSLambdaException",
+                  "Lambda.SdkClientException"
+                ],
+                "IntervalSeconds": 1,
+                "MaxAttempts": 2,
+                "BackoffRate": 2.0
+              }
+            ],
+            "Catch": [
+              {
+                "ErrorEquals": ["States.ALL"],
+                "ResultPath": "$.error_info",
+                "Next": "RecordWorkerFailure"
+              }
+            ],
+            "End": true
+          },
+          "RecordWorkerFailure": {
+            "Type": "Pass",
+            "Comment": "Isolates single-worker failure so remaining parallel seeds still complete cleanly.",
+            "Parameters": {
+              "worker_id.$": "$.worker.worker_id",
+              "label.$": "$.worker.label",
+              "seed.$": "$.worker.seed",
+              "w_churn.$": "$.worker.w_churn",
+              "alpha_w.$": "$.worker.alpha_w",
+              "alpha_g.$": "$.worker.alpha_g",
+              "is_naive.$": "$.worker.is_naive",
+              "status": "FAILED",
+              "error.$": "$.error_info.Error"
+            },
+            "End": true
+          }
+        }
+      },
+      "ResultPath": "$.results",
+      "Next": "SelectBestPlan"
+    },
+    "SelectBestPlan": {
+      "Type": "Task",
+      "Comment": "Selects lowest-cost feasible non-naive plan, diffs against W4 naive baseline, atomically updates DynamoDB META with optimistic lock, writes RUN# record, and emits CloudWatch custom metrics.",
+      "Resource": "${SelectorFunctionArn}",
+      "TimeoutSeconds": 25,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.TooManyRequestsException",
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "End": true
+    }
+  }
+}

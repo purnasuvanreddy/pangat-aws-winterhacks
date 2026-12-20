@@ -1,0 +1,10 @@
+# Copy to infra/samconfig.toml locally (gitignored) or run `sam deploy --guided`
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "pangat-winterhacks-dev"
+region = "ap-south-1"
+confirm_changeset = true
+resolve_s3 = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "EnvironmentName=dev AllowedCorsOrigin=*"
