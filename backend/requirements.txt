@@ -1,0 +1,2 @@
+# Pure Python 3.12 stdlib + boto3/botocore (pre-installed in AWS Lambda runtime).
+# Keeping zero third-party native dependencies avoids Docker builds and minimizes cold starts.
