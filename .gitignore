@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+web/node_modules/
+web/dist/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+samconfig.toml
+*.pem
+*.key
+
+# AWS / SAM
+.aws-sam/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+*.tsbuildinfo
