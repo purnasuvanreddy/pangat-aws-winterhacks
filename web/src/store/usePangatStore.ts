@@ -355,6 +355,39 @@ export const usePangatStore = create<PangatStore>((set, get) => ({
 
   addLateRsvp: async () => {
     const plan = get().plan;
+    if (API_URL && get().apiMode === 'live') {
+      try {
+        const res = await fetch(`${API_URL}/plans/${plan.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            expected_version: plan.version,
+            patch: { action: 'add_late_rsvp' },
+          }),
+        });
+        if (res.status === 409) {
+          const err = await res.json();
+          set({
+            conflictModal: {
+              open: true,
+              expectedVersion: plan.version,
+              actualVersion: err.actual_version ?? plan.version + 1,
+              message: err.message || 'Co-planner saved a newer version.',
+            },
+          });
+          return;
+        }
+        if (res.ok) {
+          const updated: VenuePlan = await res.json();
+          set({ plan: updated });
+          get().pushToast('violet', '+4 Late RSVP wheelchair guests saved to DynamoDB! Click Delta Solve');
+          return;
+        }
+      } catch {
+        // fallback locally
+      }
+    }
+
     const baseIdx = plan.guests.length + 1;
     const names = [
       'Aaji Parvati',
@@ -397,6 +430,39 @@ export const usePangatStore = create<PangatStore>((set, get) => ({
 
   addRivalConflict: async () => {
     const plan = get().plan;
+    if (API_URL && get().apiMode === 'live') {
+      try {
+        const res = await fetch(`${API_URL}/plans/${plan.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            expected_version: plan.version,
+            patch: { action: 'add_rival_conflict', guest_a: 'G005', guest_b: 'G018', move_together: true },
+          }),
+        });
+        if (res.status === 409) {
+          const err = await res.json();
+          set({
+            conflictModal: {
+              open: true,
+              expectedVersion: plan.version,
+              actualVersion: err.actual_version ?? plan.version + 1,
+              message: err.message || 'Co-planner saved a newer version.',
+            },
+          });
+          return;
+        }
+        if (res.ok) {
+          const updated: VenuePlan = await res.json();
+          set({ plan: updated });
+          get().pushToast('crimson', 'Rival Uncle Conflict saved to DynamoDB! Rajesh & Vikram paired');
+          return;
+        }
+      } catch {
+        // fallback locally
+      }
+    }
+
     // Put Rajesh Uncle (G005) and Vikram Uncle (G018) at the same Patio table T07 to trigger crimson arc!
     const nextAssignments = { ...plan.assignments };
     const gA = plan.guests.find((g) => g.id === 'G005');
