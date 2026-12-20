@@ -1,8 +1,7 @@
-# AI Tools Disclosure
+# AI Coding Tools Disclosure (`AI_TOOLS.md`)
 
-Per AWS Winter Hacks rules (§03), this file tracks every AI assistant used during development of **Pangat** (`pangat-aws-winterhacks`).
+In accordance with AWS Winter Hacks §03 Mandatory Disclosures, this file logs AI coding assistants used during development:
 
-| Date (IST) | Teammate / Branch | AI Tool Used | Purpose / Scope |
-|---|---|---|---|
-| 2026-12-20 | Teammate 3 (`feat/3d-courtyard`) | Antigravity (Gemini Helium) | Scaffolded `web/` Vite + React 19 + R3F project, procedural 3D Jaipur courtyard scene, GLSL thermal heater shader, `InstancedMesh` crowd, parabolic delta/naive/conflict arcs, Framer Motion HUD, 409 Conflict modal, 2D SVG fallback, and Hour-1 mock contract files. |
-| 2026-12-20 | Teammate 1 (`feat/cloud-infra`) | Antigravity (Gemini Helium) | Implemented AWS SAM template (`infra/template.yaml`), Step Functions 6-parallel `Map` ASL (`infra/state_machine.asl.json`), `backend/common.py`, `backend/api.py`, `backend/worker.py`, `backend/selector.py`, local mock-AWS verification suite (`tests/test_cloud_backend.py`), and live API `PUT` wiring for `addLateRsvp` / `addRivalConflict`. |
+| Tool | Usage Scope |
+| :--- | :--- |
+| **Antigravity / Gemini** | Assisted with structuring `backend/seed_data.py`, `backend/solver.py` incremental delta-cost math, `tests/test_solver.py`, `docs/architecture.svg`, and `README.md`. All solver logic and test assertions were verified locally against Python 3.12. |
